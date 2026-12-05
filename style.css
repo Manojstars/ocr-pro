@@ -41,7 +41,8 @@ table#grid tr:first-child td{background:#eef2fa;font-weight:700}
 table#grid td:focus{outline:2px solid var(--gold);background:#fffbe9}
 details{margin:10px 0}
 textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:9px;font-family:ui-monospace,monospace;font-size:13px}
-.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:14px}
+.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:14px;align-items:end}
+.actions label{font-size:14px;font-weight:600;display:flex;flex-direction:column;gap:5px}
 .how h2{margin-top:0}
 .privacy{background:#eef7ee;border:1px solid #bfe0bf;border-radius:8px;padding:10px 12px;font-size:14px}
 footer{text-align:center;color:#8fa0bd;font-size:13px;padding:0 0 24px}

@@ -1,6 +1,7 @@
 'use strict';
-/* OCR2Excel — client-side OCR -> editable table -> xlsx/csv.
-   Pure parsing helpers are exported for Node testing at the bottom. */
+/* OCR PRO — client-side OCR -> editable table -> user's choice of
+   9 export formats (xlsx, xls, ods, csv, tsv, json, md, html, txt).
+   Pure parsing/serialising helpers are exported for Node testing at the bottom. */
 
 /* ---------- Table parsing: OCR text -> rows of cells ---------- */
 function parseTextToRows(text) {
@@ -33,6 +34,105 @@ function rowsToCsv(rows) {
 function csvCell(v) {
   v = String(v == null ? '' : v);
   return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+
+/* ---------- Serialisers: rows -> each export format ----------
+   Every format is generated from the SAME rows array (the current
+   editable grid, including user edits). Workbook formats (xlsx/xls/ods)
+   go through SheetJS in the browser code below; these string
+   serialisers cover csv/tsv/json/md/html/txt. */
+function cellStr(v) { return String(v == null ? '' : v); }
+
+function rowsToTsv(rows) {
+  return rows.map(r => r.map(c => cellStr(c).replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\r\n');
+}
+
+/* JSON: array of objects, keys taken from the header (first) row.
+   Empty/duplicate headers fall back to "Column N" / "Column N (2)". */
+function rowsToJson(rows) {
+  if (!rows.length) return '[]';
+  const seen = {};
+  const headers = rows[0].map((h, i) => {
+    let key = cellStr(h).trim() || ('Column ' + (i + 1));
+    if (seen[key]) { seen[key]++; key = key + ' (' + seen[key] + ')'; }
+    else seen[key] = 1;
+    return key;
+  });
+  const out = rows.slice(1).map(r => {
+    const obj = {};
+    headers.forEach((h, i) => { obj[h] = cellStr(r[i]); });
+    return obj;
+  });
+  return JSON.stringify(out, null, 2);
+}
+
+function mdCell(v) {
+  return cellStr(v).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+}
+function rowsToMarkdown(rows) {
+  if (!rows.length) return '';
+  const width = rows.reduce((m, r) => Math.max(m, r.length), 0);
+  const norm = rows.map(r => { const c = r.slice(); while (c.length < width) c.push(''); return c; });
+  const lines = [];
+  lines.push('| ' + norm[0].map(mdCell).join(' | ') + ' |');
+  lines.push('| ' + Array(width).fill('---').join(' | ') + ' |');
+  norm.slice(1).forEach(r => lines.push('| ' + r.map(mdCell).join(' | ') + ' |'));
+  return lines.join('\n');
+}
+
+function htmlEscape(v) {
+  return cellStr(v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function rowsToHtml(rows) {
+  const body = rows.map((r, i) => {
+    const tag = i === 0 ? 'th' : 'td';
+    return '    <tr>' + r.map(c => '<' + tag + '>' + htmlEscape(c) + '</' + tag + '>').join('') + '</tr>';
+  }).join('\n');
+  return '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8">\n' +
+    '<title>OCR PRO — Extracted Table</title>\n</head>\n<body>\n<table border="1">\n' +
+    body + '\n</table>\n</body>\n</html>';
+}
+
+/* TXT: plain-text table, columns space-aligned to the widest cell. */
+function rowsToTxt(rows) {
+  if (!rows.length) return '';
+  const width = rows.reduce((m, r) => Math.max(m, r.length), 0);
+  const widths = [];
+  for (let c = 0; c < width; c++) {
+    widths[c] = rows.reduce((m, r) => Math.max(m, cellStr(r[c]).length), 0);
+  }
+  return rows.map(r => {
+    const cells = [];
+    for (let c = 0; c < width; c++) cells.push(cellStr(r[c]).padEnd(widths[c]));
+    return cells.join('   ').replace(/\s+$/, '');
+  }).join('\n');
+}
+
+/* Format registry: key -> label, file extension, MIME type.
+   Workbook formats are written by SheetJS (bookType = ext). */
+const FORMATS = {
+  xlsx: { label: 'Excel (.xlsx)',        ext: 'xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', workbook: true },
+  xls:  { label: 'Excel 97-2003 (.xls)', ext: 'xls',  mime: 'application/vnd.ms-excel', workbook: true },
+  ods:  { label: 'OpenDocument (.ods)',  ext: 'ods',  mime: 'application/vnd.oasis.opendocument.spreadsheet', workbook: true },
+  csv:  { label: 'CSV (.csv)',           ext: 'csv',  mime: 'text/csv' },
+  tsv:  { label: 'TSV (.tsv)',           ext: 'tsv',  mime: 'text/tab-separated-values' },
+  json: { label: 'JSON (.json)',         ext: 'json', mime: 'application/json' },
+  md:   { label: 'Markdown (.md)',       ext: 'md',   mime: 'text/markdown' },
+  html: { label: 'HTML table (.html)',   ext: 'html', mime: 'text/html' },
+  txt:  { label: 'Plain text (.txt)',    ext: 'txt',  mime: 'text/plain' }
+};
+
+function rowsToFormat(rows, format) {
+  switch (format) {
+    case 'csv':  return rowsToCsv(rows);
+    case 'tsv':  return rowsToTsv(rows);
+    case 'json': return rowsToJson(rows);
+    case 'md':   return rowsToMarkdown(rows);
+    case 'html': return rowsToHtml(rows);
+    case 'txt':  return rowsToTxt(rows);
+    default:     return rowsToCsv(rows);
+  }
 }
 
 /* ---------- Browser app ---------- */
@@ -209,7 +309,7 @@ if (typeof document !== 'undefined') {
     hideProgress();
     state.rows = parseTextToRows(state.raw);
     renderResult();
-    setStatus('Sample done — ' + state.rows.length + ' rows. Now try Download .xlsx.');
+    setStatus('Sample done — ' + state.rows.length + ' rows. Now pick a format and download.');
   }
 
   function download(name, blob) {
@@ -253,15 +353,29 @@ if (typeof document !== 'undefined') {
     renderResult();
   });
   $('rawText').addEventListener('dblclick', () => $('rawText').removeAttribute('readonly'));
-  $('xlsxBtn').addEventListener('click', () => {
+  function updateDownloadLabel() {
+    const f = FORMATS[$('formatSelect').value] || FORMATS.xlsx;
+    $('downloadBtn').textContent = '⬇ Download .' + f.ext;
+  }
+  $('formatSelect').addEventListener('change', updateDownloadLabel);
+  updateDownloadLabel();
+  $('downloadBtn').addEventListener('click', () => {
     const rows = readGrid();
-    const ws = XLSX.utils.aoa_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'OCR Result');
-    XLSX.writeFile(wb, 'ocr2excel.xlsx');
-  });
-  $('csvBtn').addEventListener('click', () => {
-    download('ocr2excel.csv', new Blob([rowsToCsv(readGrid())], { type: 'text/csv' }));
+    if (!rows.length) { setStatus('Nothing to download yet — extract a table first.'); return; }
+    const key = $('formatSelect').value;
+    const f = FORMATS[key] || FORMATS.xlsx;
+    const base = 'ocr-pro';
+    if (f.workbook) {
+      // SheetJS writes xlsx / xls / ods natively; bookType follows the extension.
+      const ws = XLSX.utils.aoa_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'OCR Result');
+      XLSX.writeFile(wb, base + '.' + f.ext);
+    } else {
+      download(base + '.' + f.ext,
+        new Blob([rowsToFormat(rows, key)], { type: f.mime + ';charset=utf-8' }));
+    }
+    setStatus('Downloaded as ' + f.label + ' — from the table exactly as edited.');
   });
   $('copyBtn').addEventListener('click', async () => {
     const tsv = readGrid().map(r => r.join('\t')).join('\n');
@@ -271,5 +385,8 @@ if (typeof document !== 'undefined') {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { parseTextToRows, splitLine, rowsToCsv };
+  module.exports = {
+    parseTextToRows, splitLine, rowsToCsv, rowsToTsv, rowsToJson,
+    rowsToMarkdown, rowsToHtml, rowsToTxt, rowsToFormat, FORMATS
+  };
 }

@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>OCR2Excel — Image &amp; PDF to Excel, free in your browser</title>
-<meta name="description" content="Convert images and PDFs to editable Excel (.xlsx) and CSV. OCR runs 100% in your browser — files never leave your device.">
+<title>OCR PRO — Image &amp; PDF to Excel, CSV, JSON &amp; more, free in your browser</title>
+<meta name="description" content="Convert images and PDFs to an editable table, then download it in the format you choose: Excel (.xlsx, .xls), ODS, CSV, TSV, JSON, Markdown, HTML or TXT. OCR runs 100% in your browser — files never leave your device.">
 <link rel="stylesheet" href="style.css">
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
@@ -12,8 +12,8 @@
 </head>
 <body>
 <header>
-  <div class="brand"><span class="logo">▦</span> OCR2Excel</div>
-  <div class="tagline">Image / PDF → Excel, right in your browser</div>
+  <div class="brand"><span class="logo">▦</span> OCR PRO</div>
+  <div class="tagline">Image / PDF → the format you choose, right in your browser</div>
 </header>
 
 <main>
@@ -63,8 +63,20 @@
       <button class="btn small" id="reparseBtn" type="button">Re-parse edited text → table</button>
     </details>
     <div class="actions">
-      <button class="btn gold big" id="xlsxBtn" type="button">⬇ Download .xlsx</button>
-      <button class="btn big" id="csvBtn" type="button">⬇ Download .csv</button>
+      <label>Download format
+        <select id="formatSelect">
+          <option value="xlsx" selected>Excel (.xlsx)</option>
+          <option value="xls">Excel 97-2003 (.xls)</option>
+          <option value="ods">OpenDocument (.ods)</option>
+          <option value="csv">CSV (.csv)</option>
+          <option value="tsv">TSV (.tsv)</option>
+          <option value="json">JSON (.json)</option>
+          <option value="md">Markdown (.md)</option>
+          <option value="html">HTML table (.html)</option>
+          <option value="txt">Plain text (.txt)</option>
+        </select>
+      </label>
+      <button class="btn gold big" id="downloadBtn" type="button">⬇ Download .xlsx</button>
       <button class="btn big" id="copyBtn" type="button">Copy table</button>
     </div>
   </section>
@@ -74,13 +86,13 @@
     <ol>
       <li>Upload a photo, screenshot or PDF of a table, bill, list or report.</li>
       <li>OCR reads the text on this device and rebuilds it as a table.</li>
-      <li>Fix any cell in the preview, then download a real Excel file.</li>
+      <li>Fix any cell in the preview, pick your format — Excel, CSV, JSON, Markdown and more — then download.</li>
     </ol>
     <p class="privacy">🔒 <strong>Private by design:</strong> your files never leave your device. All OCR runs locally in your browser — nothing is uploaded to any server, and no account or API key is needed.</p>
   </section>
 </main>
 
-<footer>OCR2Excel · Free tool · OCR by Tesseract.js · PDF by pdf.js · Excel by SheetJS</footer>
+<footer>OCR PRO · Free tool · OCR by Tesseract.js · PDF by pdf.js · Export by SheetJS</footer>
 <script src="app.js"></script>
 </body>
 </html>
