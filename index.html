@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OCR2Excel — Image &amp; PDF to Excel, free in your browser</title>
+<meta name="description" content="Convert images and PDFs to editable Excel (.xlsx) and CSV. OCR runs 100% in your browser — files never leave your device.">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">▦</span> OCR2Excel</div>
+  <div class="tagline">Image / PDF → Excel, right in your browser</div>
+</header>
+
+<main>
+  <section class="card">
+    <div id="dropzone" tabindex="0" role="button" aria-label="Upload files">
+      <div class="dz-icon">⬆</div>
+      <p><strong>Drag &amp; drop</strong> images (PNG, JPG) or PDFs here</p>
+      <p class="muted">or</p>
+      <label class="btn gold" for="fileInput">Choose files</label>
+      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,.pdf" multiple hidden>
+      <p class="muted small">Multiple files supported — each becomes rows in one sheet.</p>
+    </div>
+
+    <div class="controls">
+      <label>OCR language
+        <select id="langSelect">
+          <option value="eng" selected>English</option>
+          <option value="hin">हिन्दी (Hindi)</option>
+          <option value="eng+hin">English + हिन्दी</option>
+        </select>
+      </label>
+      <button class="btn" id="sampleBtn" type="button">Try sample</button>
+      <button class="btn danger" id="clearBtn" type="button">Clear / Reset</button>
+    </div>
+
+    <div id="progressWrap" class="hidden">
+      <div class="progress-label"><span id="progressText">Working…</span><span id="progressPct">0%</span></div>
+      <div class="progress-bar"><div id="progressFill"></div></div>
+    </div>
+    <p id="status" class="status"></p>
+    <div id="preview"></div>
+  </section>
+
+  <section class="card hidden" id="resultCard">
+    <div class="result-head">
+      <h2>Extracted table <span class="muted small">(click any cell to edit)</span></h2>
+      <div class="row-btns">
+        <button class="btn small" id="addRowBtn" type="button">+ Row</button>
+        <button class="btn small" id="addColBtn" type="button">+ Column</button>
+        <button class="btn small" id="delRowBtn" type="button">− Last row</button>
+      </div>
+    </div>
+    <div class="grid-wrap"><table id="grid"></table></div>
+    <details>
+      <summary>Raw OCR text</summary>
+      <textarea id="rawText" rows="8" readonly></textarea>
+      <button class="btn small" id="reparseBtn" type="button">Re-parse edited text → table</button>
+    </details>
+    <div class="actions">
+      <button class="btn gold big" id="xlsxBtn" type="button">⬇ Download .xlsx</button>
+      <button class="btn big" id="csvBtn" type="button">⬇ Download .csv</button>
+      <button class="btn big" id="copyBtn" type="button">Copy table</button>
+    </div>
+  </section>
+
+  <section class="card how">
+    <h2>How it works</h2>
+    <ol>
+      <li>Upload a photo, screenshot or PDF of a table, bill, list or report.</li>
+      <li>OCR reads the text on this device and rebuilds it as a table.</li>
+      <li>Fix any cell in the preview, then download a real Excel file.</li>
+    </ol>
+    <p class="privacy">🔒 <strong>Private by design:</strong> your files never leave your device. All OCR runs locally in your browser — nothing is uploaded to any server, and no account or API key is needed.</p>
+  </section>
+</main>
+
+<footer>OCR2Excel · Free tool · OCR by Tesseract.js · PDF by pdf.js · Excel by SheetJS</footer>
+<script src="app.js"></script>
+</body>
+</html>

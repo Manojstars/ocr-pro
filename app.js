@@ -1,0 +1,275 @@
+'use strict';
+/* OCR2Excel — client-side OCR -> editable table -> xlsx/csv.
+   Pure parsing helpers are exported for Node testing at the bottom. */
+
+/* ---------- Table parsing: OCR text -> rows of cells ---------- */
+function parseTextToRows(text) {
+  if (!text) return [];
+  const lines = String(text).split(/\r?\n/).map(l => l.replace(/\s+$/,'')).filter(l => l.trim() !== '');
+  let rows = lines.map(splitLine);
+  // Drop markdown separator rows like |---|---|
+  rows = rows.filter(r => !r.every(c => /^:?-{2,}:?$/.test(c.trim()) || c.trim() === ''));
+  const width = rows.reduce((m, r) => Math.max(m, r.length), 0);
+  return rows.map(r => { while (r.length < width) r.push(''); return r; });
+}
+
+function splitLine(line) {
+  let s = line.trim();
+  // Markdown / pipe tables
+  if (s.includes('|')) {
+    if (s.startsWith('|')) s = s.slice(1);
+    if (s.endsWith('|')) s = s.slice(0, -1);
+    return s.split('|').map(c => c.trim());
+  }
+  if (s.includes('\t')) return s.split('\t').map(c => c.trim());
+  // Columns separated by 2+ spaces
+  if (/\S {2,}\S/.test(s)) return s.split(/ {2,}/).map(c => c.trim());
+  return [s];
+}
+
+function rowsToCsv(rows) {
+  return rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+}
+function csvCell(v) {
+  v = String(v == null ? '' : v);
+  return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+
+/* ---------- Browser app ---------- */
+if (typeof document !== 'undefined') {
+  const $ = id => document.getElementById(id);
+  const state = { rows: [], raw: '' };
+  let worker = null;
+
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+
+  function setStatus(msg) { $('status').textContent = msg || ''; }
+  function setProgress(pct, label) {
+    $('progressWrap').classList.remove('hidden');
+    $('progressFill').style.width = Math.round(pct) + '%';
+    $('progressPct').textContent = Math.round(pct) + '%';
+    if (label) $('progressText').textContent = label;
+  }
+  function hideProgress() { $('progressWrap').classList.add('hidden'); }
+
+  async function getWorker(lang) {
+    if (worker) { await worker.terminate(); worker = null; }
+    worker = await Tesseract.createWorker(lang, 1, {
+      logger: m => {
+        if (m.status === 'recognizing text') setProgress(m.progress * 100, 'Reading text…');
+      }
+    });
+    return worker;
+  }
+
+  async function ocrCanvas(canvas, lang) {
+    const w = await getWorker(lang);
+    const { data } = await w.recognize(canvas);
+    return data.text || '';
+  }
+
+  async function ocrImageFile(file, lang) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await loadImage(url);
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(2, 2200 / Math.max(img.naturalWidth, 1));
+      canvas.width = Math.round(img.naturalWidth * Math.max(scale, 1));
+      canvas.height = Math.round(img.naturalHeight * Math.max(scale, 1));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      showPreview(canvas);
+      return await ocrCanvas(canvas, lang);
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  function loadImage(url) {
+    return new Promise((res, rej) => {
+      const img = new Image();
+      img.onload = () => res(img);
+      img.onerror = rej;
+      img.src = url;
+    });
+  }
+
+  async function ocrPdfFile(file, lang) {
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    const texts = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      setStatus('PDF page ' + p + ' of ' + pdf.numPages + '…');
+      const page = await pdf.getPage(p);
+      const viewport = page.getViewport({ scale: 2 });
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width; canvas.height = viewport.height;
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+      if (p === 1) showPreview(canvas);
+      texts.push(await ocrCanvas(canvas, lang));
+      setProgress((p / pdf.numPages) * 100, 'Page ' + p + ' of ' + pdf.numPages + ' done');
+    }
+    return texts.join('\n');
+  }
+
+  function showPreview(canvas) {
+    const wrap = $('preview');
+    wrap.innerHTML = '';
+    const img = new Image();
+    img.src = canvas.toDataURL('image/png');
+    img.alt = 'Uploaded document preview';
+    wrap.appendChild(img);
+  }
+
+  async function handleFiles(files) {
+    if (!files.length) return;
+    const lang = $('langSelect').value;
+    setProgress(0, 'Starting OCR…');
+    const allText = [];
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        setStatus('Processing ' + f.name + ' (' + (i + 1) + '/' + files.length + ')…');
+        const text = (f.type === 'application/pdf' || /\.pdf$/i.test(f.name))
+          ? await ocrPdfFile(f, lang)
+          : await ocrImageFile(f, lang);
+        if (text.trim()) allText.push(text);
+      }
+    } catch (e) {
+      console.error(e);
+      setStatus('OCR hit a problem: ' + (e.message || e) + ' — try a clearer image.');
+      hideProgress();
+      return;
+    }
+    hideProgress();
+    if (!allText.length) {
+      setStatus('No text could be read from that file. Try a sharper, upright photo.');
+      return;
+    }
+    state.raw = allText.join('\n');
+    state.rows = parseTextToRows(state.raw);
+    renderResult();
+    setStatus('Done — ' + state.rows.length + ' rows extracted. Edit any cell, then download.');
+  }
+
+  function renderResult() {
+    $('rawText').value = state.raw;
+    const grid = $('grid');
+    grid.innerHTML = '';
+    state.rows.forEach(r => {
+      const tr = document.createElement('tr');
+      r.forEach(c => {
+        const td = document.createElement('td');
+        td.contentEditable = 'true';
+        td.textContent = c;
+        tr.appendChild(td);
+      });
+      grid.appendChild(tr);
+    });
+    $('resultCard').classList.remove('hidden');
+  }
+
+  function readGrid() {
+    const rows = [];
+    $('grid').querySelectorAll('tr').forEach(tr => {
+      const cells = [];
+      tr.querySelectorAll('td').forEach(td => cells.push(td.textContent.trim()));
+      rows.push(cells);
+    });
+    return rows;
+  }
+
+  /* Sample: draw a clean table on canvas and OCR it for real. */
+  const SAMPLE_ROWS = [
+    ['Item', 'Qty', 'Price'],
+    ['Notebook', '12', '480'],
+    ['Pen', '30', '300'],
+    ['School Bag', '5', '2450'],
+    ['Total', '', '3230']
+  ];
+  async function runSample() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 760; canvas.height = 60 + SAMPLE_ROWS.length * 52;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.font = '26px Arial'; ctx.fillStyle = '#000';
+    const colX = [40, 360, 540];
+    SAMPLE_ROWS.forEach((r, i) => {
+      const y = 70 + i * 52;
+      r.forEach((c, j) => ctx.fillText(c, colX[j], y));
+      ctx.strokeStyle = '#999';
+      ctx.beginPath(); ctx.moveTo(30, y + 14); ctx.lineTo(730, y + 14); ctx.stroke();
+    });
+    showPreview(canvas);
+    setProgress(0, 'Reading sample…');
+    try {
+      const text = await ocrCanvas(canvas, 'eng');
+      state.raw = text.trim() ? text : SAMPLE_ROWS.map(r => r.join('   ')).join('\n');
+    } catch (e) {
+      state.raw = SAMPLE_ROWS.map(r => r.join('   ')).join('\n');
+    }
+    hideProgress();
+    state.rows = parseTextToRows(state.raw);
+    renderResult();
+    setStatus('Sample done — ' + state.rows.length + ' rows. Now try Download .xlsx.');
+  }
+
+  function download(name, blob) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
+  /* Events */
+  const dz = $('dropzone'), fi = $('fileInput');
+  dz.addEventListener('click', e => { if (e.target.tagName !== 'LABEL') fi.click(); });
+  dz.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') fi.click(); });
+  fi.addEventListener('change', () => { handleFiles([...fi.files]); fi.value = ''; });
+  ['dragover', 'dragenter'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
+  dz.addEventListener('drop', e => handleFiles([...e.dataTransfer.files]));
+
+  $('sampleBtn').addEventListener('click', runSample);
+  $('clearBtn').addEventListener('click', () => {
+    state.rows = []; state.raw = '';
+    $('grid').innerHTML = ''; $('rawText').value = ''; $('preview').innerHTML = '';
+    $('resultCard').classList.add('hidden');
+    setStatus('Cleared. Upload a file or try the sample.');
+  });
+  $('addRowBtn').addEventListener('click', () => {
+    const rows = readGrid(); const w = rows.length ? rows[0].length : 3;
+    rows.push(Array(w).fill('')); state.rows = rows; renderResult();
+  });
+  $('addColBtn').addEventListener('click', () => {
+    const rows = readGrid(); rows.forEach(r => r.push('')); state.rows = rows; renderResult();
+  });
+  $('delRowBtn').addEventListener('click', () => {
+    const rows = readGrid(); rows.pop(); state.rows = rows; renderResult();
+  });
+  $('reparseBtn').addEventListener('click', () => {
+    $('rawText').removeAttribute('readonly');
+    state.raw = $('rawText').value;
+    state.rows = parseTextToRows(state.raw);
+    renderResult();
+  });
+  $('rawText').addEventListener('dblclick', () => $('rawText').removeAttribute('readonly'));
+  $('xlsxBtn').addEventListener('click', () => {
+    const rows = readGrid();
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'OCR Result');
+    XLSX.writeFile(wb, 'ocr2excel.xlsx');
+  });
+  $('csvBtn').addEventListener('click', () => {
+    download('ocr2excel.csv', new Blob([rowsToCsv(readGrid())], { type: 'text/csv' }));
+  });
+  $('copyBtn').addEventListener('click', async () => {
+    const tsv = readGrid().map(r => r.join('\t')).join('\n');
+    try { await navigator.clipboard.writeText(tsv); setStatus('Table copied — paste it into Excel or Sheets.'); }
+    catch (e) { setStatus('Copy failed in this browser — use Download instead.'); }
+  });
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { parseTextToRows, splitLine, rowsToCsv };
+}
