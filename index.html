@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>OCR PRO — Image &amp; PDF to Excel, CSV, JSON &amp; more, free in your browser</title>
-<meta name="description" content="Convert images and PDFs to an editable table, then download it in the format you choose: Excel (.xlsx, .xls), ODS, CSV, TSV, JSON, Markdown, HTML or TXT. OCR runs 100% in your browser — files never leave your device.">
+<meta name="description" content="Convert images and PDFs to an editable table, then download it in the format you choose: Excel (.xlsx, .xls), ODS, CSV, TSV, JSON, Markdown, HTML or TXT. Pro mode reads with Gemini AI via the OCR PRO server; Offline mode runs 100% in your browser.">
 <link rel="stylesheet" href="style.css">
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
@@ -28,6 +28,12 @@
     </div>
 
     <div class="controls">
+      <label>Engine
+        <select id="engineSelect">
+          <option value="pro" selected>Pro engine (Gemini AI)</option>
+          <option value="offline">Offline (Tesseract, on-device)</option>
+        </select>
+      </label>
       <label>OCR language
         <select id="langSelect">
           <option value="eng" selected>English</option>
@@ -37,6 +43,12 @@
       </label>
       <button class="btn" id="sampleBtn" type="button">Try sample</button>
       <button class="btn danger" id="clearBtn" type="button">Clear / Reset</button>
+    </div>
+    <p class="muted small" id="engineHint">Pro engine: your document is sent to the OCR PRO server and read by Gemini AI — best on boxed tables, bills and Hindi. Offline: nothing leaves this device, but boxed tables read poorly.</p>
+
+    <div id="engineError" class="engine-error hidden" role="alert">
+      <p><strong>Pro engine needs the OCR PRO server.</strong> This page is being served without the backend, so Gemini AI is not reachable from here. Your file was not sent anywhere.</p>
+      <button class="btn gold" id="switchOfflineBtn" type="button">Switch to Offline mode</button>
     </div>
 
     <div id="progressWrap" class="hidden">
@@ -85,14 +97,14 @@
     <h2>How it works</h2>
     <ol>
       <li>Upload a photo, screenshot or PDF of a table, bill, list or report.</li>
-      <li>OCR reads the text on this device and rebuilds it as a table.</li>
+      <li>Pick an engine: <strong>Pro</strong> (Gemini AI, via our server — far better on boxed tables and Hindi) or <strong>Offline</strong> (Tesseract, entirely on this device).</li>
       <li>Fix any cell in the preview, pick your format — Excel, CSV, JSON, Markdown and more — then download.</li>
     </ol>
-    <p class="privacy">🔒 <strong>Private by design:</strong> your files never leave your device. All OCR runs locally in your browser — nothing is uploaded to any server, and no account or API key is needed.</p>
+    <p class="privacy"><strong>Privacy, honestly:</strong> in <strong>Pro mode</strong> your document is sent to the OCR PRO server and read by Google's Gemini API — that is how it reads so much better, and it means the file leaves your device. In <strong>Offline mode</strong> nothing leaves your device at all. No account is needed either way.</p>
   </section>
 </main>
 
-<footer>OCR PRO · Free tool · OCR by Tesseract.js · PDF by pdf.js · Export by SheetJS</footer>
+<footer>OCR PRO · Free tool · OCR by Gemini AI (Pro) or Tesseract.js (Offline) · PDF by pdf.js · Export by SheetJS</footer>
 <script src="app.js"></script>
 </body>
 </html>

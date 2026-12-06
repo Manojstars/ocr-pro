@@ -137,6 +137,14 @@ function rowsToFormat(rows, format) {
 
 /* ---------- Browser app ---------- */
 if (typeof document !== 'undefined') {
+  /* CONFIG: base URL of the Parse Replica backend that powers Pro mode.
+     '' = same origin (the backend serves this page itself at /app).
+     When OCR PRO is hosted on the VPS, set this to that origin, e.g.
+     'https://ocrpro.example.in'. On github.io there is no backend, so
+     Pro mode shows its designed error state and offers Offline mode. */
+  const CONFIG = { API_BASE: '' };
+  const PRO_TIMEOUT_MS = 10 * 60 * 1000;
+
   const $ = id => document.getElementById(id);
   const state = { rows: [], raw: '' };
   let worker = null;
@@ -219,8 +227,100 @@ if (typeof document !== 'undefined') {
     wrap.appendChild(img);
   }
 
+  /* ---------- Pro engine (Gemini AI via the Parse Replica backend) ---------- */
+  function showEngineError() { $('engineError').classList.remove('hidden'); }
+  function hideEngineError() { $('engineError').classList.add('hidden'); }
+
+  function showImagePreview(file) {
+    const wrap = $('preview');
+    wrap.innerHTML = '';
+    const img = new Image();
+    img.src = URL.createObjectURL(file);
+    img.alt = 'Uploaded document preview';
+    img.onload = () => setTimeout(() => URL.revokeObjectURL(img.src), 4000);
+    wrap.appendChild(img);
+  }
+
+  async function ocrFilePro(file, lang) {
+    if (!/\.pdf$/i.test(file.name) && file.type.startsWith('image/')) showImagePreview(file);
+    const form = new FormData();
+    form.append('file', file);
+    form.append('language', lang);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), PRO_TIMEOUT_MS);
+    let res;
+    try {
+      res = await fetch(CONFIG.API_BASE + '/api/ocr/table', {
+        method: 'POST', body: form, signal: ctrl.signal
+      });
+    } catch (e) {
+      // Network failure / no backend behind this page (e.g. github.io).
+      const err = new Error('backend-unreachable');
+      err.unreachable = true;
+      throw err;
+    } finally { clearTimeout(timer); }
+    let body = null;
+    try { body = await res.json(); } catch (e) { /* non-JSON error page */ }
+    if (!res.ok) {
+      const err = new Error((body && (body.detail || body.error)) || ('server returned ' + res.status));
+      err.serverError = true;
+      throw err;
+    }
+    return body;
+  }
+
+  async function handleFilesPro(files) {
+    const lang = $('langSelect').value;
+    hideEngineError();
+    const allRows = [];
+    const allRaw = [];
+    const failures = [];
+    let seconds = 0;
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      setProgress(5, 'Sending ' + f.name + ' to the Pro engine (' + (i + 1) + '/' + files.length + ')…');
+      setStatus('Gemini AI is reading ' + f.name + ' — about 5 seconds per page…');
+      try {
+        const out = await ocrFilePro(f, lang);
+        seconds += out.seconds || 0;
+        if (out.markdown) allRaw.push(out.markdown);
+        if (out.rows && out.rows.length) {
+          let rows = out.rows;
+          // Multi-file: drop a repeated header row identical to the first file's.
+          if (allRows.length && rows.length > 1 &&
+              JSON.stringify(rows[0]) === JSON.stringify(allRows[0])) rows = rows.slice(1);
+          rows.forEach(r => allRows.push(r));
+          if (out.table_note) setStatus(out.table_note);
+        } else {
+          failures.push(f.name + ' (no table found)');
+        }
+      } catch (e) {
+        if (e.unreachable) {
+          hideProgress();
+          showEngineError();
+          setStatus('Pro engine is not reachable from this page. Switch to Offline mode, or open OCR PRO from its server.');
+          return;
+        }
+        failures.push(f.name + ' (' + (e.message || 'failed') + ')');
+      }
+    }
+    hideProgress();
+    if (!allRows.length) {
+      setStatus(failures.length
+        ? 'Pro engine could not extract a table: ' + failures.join('; ') + '. Try Offline mode or a clearer file.'
+        : 'No table could be read from that file. Try a sharper, upright photo.');
+      return;
+    }
+    state.raw = allRaw.join('\n\n');
+    state.rows = allRows;
+    renderResult();
+    setStatus('Read by Gemini AI in ' + seconds.toFixed(1) + 's — ' + allRows.length + ' rows extracted. Edit any cell, then download.' +
+      (failures.length ? ' Could not read: ' + failures.join('; ') + '.' : ''));
+  }
+
   async function handleFiles(files) {
     if (!files.length) return;
+    if ($('engineSelect').value === 'pro') return handleFilesPro(files);
     const lang = $('langSelect').value;
     setProgress(0, 'Starting OCR…');
     const allText = [];
@@ -328,6 +428,13 @@ if (typeof document !== 'undefined') {
   ['dragover', 'dragenter'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
   ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
   dz.addEventListener('drop', e => handleFiles([...e.dataTransfer.files]));
+
+  $('switchOfflineBtn').addEventListener('click', () => {
+    $('engineSelect').value = 'offline';
+    hideEngineError();
+    setStatus('Offline mode on — files stay on this device. Drop your file again to read it.');
+  });
+  $('engineSelect').addEventListener('change', hideEngineError);
 
   $('sampleBtn').addEventListener('click', runSample);
   $('clearBtn').addEventListener('click', () => {
